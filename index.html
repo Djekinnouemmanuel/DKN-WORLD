@@ -1,36 +1,71 @@
 <!DOCTYPE html>
 <html lang="fr">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>DKN WORLD</title>
-  <link rel="icon" href="file_000000000dac91f4884398ccd86fb99d.png">
-  <link rel="apple-touch-icon" href="file_000000000dac91f4884398ccd86fb99d.png">
-  <style>
-    body {
-      margin: 0;
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      background: #111;
-      color: #fff;
-      font-family: Arial, sans-serif;
-      text-align: center;
-      padding: 20px;
-      box-sizing: border-box;
-    }
-    img {
-      max-width: 100%;
-      height: auto;
-      border-radius: 16px;
-    }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DKN WORLD</title>
+<link rel="icon" href="file_000000000dac91f4884398ccd86fb99d.png">
+<link rel="apple-touch-icon" href="file_000000000dac91f4884398ccd86fb99d.png">
+<style>
+body{margin:0;background:#111;color:#fff;font-family:Arial,sans-serif;text-align:center;overflow:hidden;user-select:none}
+#menu img{max-width:80%;border-radius:16px;margin-top:20px}
+button{font-size:22px;padding:14px 40px;margin:20px;border:none;border-radius:12px;background:#e63946;color:#fff;font-weight:bold}
+canvas{display:none;background:#222;touch-action:none}
+#score{position:absolute;top:10px;left:0;right:0;font-size:24px}
+</style>
 </head>
 <body>
-  <img src="file_000000000dac91f4884398ccd86fb99d.png" alt="DKN WORLD">
-  <h1>Bienvenue sur DKN WORLD</h1>
-  <p>Mon jeu Android, bientôt disponible.</p>
+<div id="menu">
+<img src="file_000000000dac91f4884398ccd86fb99d.png" alt="DKN WORLD">
+<h1>DKN WORLD</h1>
+<button onclick="start()">JOUER</button>
+</div>
+<div id="score"></div>
+<canvas id="game"></canvas>
+<script>
+const c = document.getElementById('game');
+const x = c.getContext('2d');
+let W, H, px, py, ships, score, over, timer;
+
+function resize() { c.width = innerWidth; c.height = innerHeight; W = c.width; H = c.height; }
+addEventListener('resize', resize);
+resize();
+
+addEventListener('touchmove', e => { px = e.touches[0].clientX; e.preventDefault(); }, { passive: false });
+addEventListener('mousemove', e => { px = e.clientX; });
+
+function start() {
+  document.getElementById('menu').style.display = 'none';
+  c.style.display = 'block';
+  px = W / 2; py = H - 60; ships = []; score = 0; over = false;
+  clearInterval(timer);
+  timer = setInterval(loop, 16);
+}
+
+function loop() {
+  x.fillStyle = '#222';
+  x.fillRect(0, 0, W, H);
+  if (Math.random() < 0.03 + score / 3000) ships.push({ x: Math.random() * W, y: -30, s: 40 });
+  score += 0.1;
+  x.fillStyle = '#e63946';
+  x.fillRect(px - 20, py - 20, 40, 40);
+  ships = ships.filter(s => s.y < H + 50);
+  for (const s of ships) {
+    s.y += 4 + score / 200;
+    x.fillStyle = '#fff';
+    x.fillRect(s.x - s.s / 2, s.y - s.s / 2, s.s, s.s);
+    if (Math.abs(s.x - px) < s.s / 2 + 20 && Math.abs(s.y - py) < s.s / 2 + 20) over = true;
+  }
+  document.getElementById('score').textContent = 'Score : ' + Math.floor(score);
+  if (over) {
+    clearInterval(timer);
+    c.style.display = 'none';
+    document.getElementById('score').textContent = '';
+    const m = document.getElementById('menu');
+    m.innerHTML = '<h1>Perdu !</h1><p>Score : ' + Math.floor(score) + '</p><button onclick="start()">REJOUER</button>';
+    m.style.display = 'block';
+  }
+}
+</script>
 </body>
-</html>   
+</html>
