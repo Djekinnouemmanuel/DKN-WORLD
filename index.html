@@ -7,16 +7,16 @@
 <link rel="icon" href="file_000000000dac91f4884398ccd86fb99d.png">
 <link rel="apple-touch-icon" href="file_000000000dac91f4884398ccd86fb99d.png">
 <style>
-body{margin:0;background:#111;color:#fff;font-family:Arial,sans-serif;text-align:center;overflow:hidden;user-select:none}
-#menu img{max-width:60%;border-radius:16px;margin-top:16px}
-h1{margin:10px 0}
-button{font-size:20px;padding:12px 28px;margin:6px;border:none;border-radius:12px;background:#e63946;color:#fff;font-weight:bold}
-button:disabled{background:#444;color:#888}
-.levels{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;padding:0 10px}
-.levels button{width:80px;font-size:18px;padding:12px 0}
-canvas{display:none;background:#222;touch-action:none}
-#hud{position:absolute;top:10px;left:0;right:0;font-size:18px;pointer-events:none}
-#msg{font-size:14px;color:#aaa;padding:0 20px}
+html,body{margin:0;height:100%;background:#050510;color:#fff;font-family:Arial,sans-serif;overflow:hidden;user-select:none;touch-action:none}
+canvas{display:none;width:100%;height:100%}
+#menu{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:10px;box-sizing:border-box;background:#050510}
+#menu img{max-width:55%;border-radius:16px}
+#menu h1{margin:10px 0}
+#menu p{color:#aab;margin:6px}
+.levels{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:10px}
+button{font-size:18px;padding:12px 0;width:70px;border:none;border-radius:10px;background:#e63946;color:#fff;font-weight:bold}
+button:disabled{background:#333;color:#666}
+#hud{position:fixed;top:8px;left:10px;right:10px;font-size:16px;display:none;justify-content:space-between;pointer-events:none}
 </style>
 </head>
 <body>
@@ -30,97 +30,162 @@ const menu = document.getElementById('menu');
 const hud = document.getElementById('hud');
 const LEVELS = 10;
 const BOSS_LEVELS = [5, 10];
-let W, H, px, py, ships, boss, frames, level, timer, over;
+const EMOJI = ['🐛', '🐞', '🦗', '🦂'];
 let unlocked = parseInt(localStorage.getItem('dkn_unlocked') || '1');
+let W, H, player, bullets, enemies, eBullets, boss, level, score, lives, frames, kills, target, timer, running, over;
 
 function resize() { c.width = innerWidth; c.height = innerHeight; W = c.width; H = c.height; }
 addEventListener('resize', resize);
 resize();
 
-addEventListener('touchmove', e => { px = e.touches[0].clientX; e.preventDefault(); }, { passive: false });
-addEventListener('mousemove', e => { px = e.clientX; });
+function moveTo(cx) { if (running && player) player.x = Math.max(25, Math.min(W - 25, cx)); }
+addEventListener('touchstart', e => { if (running) { moveTo(e.touches[0].clientX); e.preventDefault(); } }, { passive: false });
+addEventListener('touchmove', e => { if (running) { moveTo(e.touches[0].clientX); e.preventDefault(); } }, { passive: false });
+addEventListener('mousemove', e => moveTo(e.clientX));
 
-function showMenu(title, msg) {
+function showMenu(title, msg, showLogo) {
+  running = false;
+  clearInterval(timer);
   c.style.display = 'none';
-  hud.textContent = '';
-  const logo = title === 'DKN WORLD' ? '<img src="file_000000000dac91f4884398ccd86fb99d.png" alt="DKN WORLD">' : '';
-  let html = logo + '<h1>' + title + '</h1><p>' + (msg || '') + '</p><div class="levels">';
+  hud.style.display = 'none';
+  let h = (showLogo ? '<img src="file_000000000dac91f4884398ccd86fb99d.png" alt="DKN WORLD">' : '') + '<h1>' + title + '</h1><p>' + msg + '</p><div class="levels">';
   for (let i = 1; i <= LEVELS; i++) {
-    const tag = BOSS_LEVELS.includes(i) ? ' 👹' : '';
-    html += '<button ' + (i > unlocked ? 'disabled' : '') + ' onclick="startLevel(' + i + ')">' + i + tag + '</button>';
+    h += '<button ' + (i > unlocked ? 'disabled' : '') + ' onclick="startLevel(' + i + ')">' + i + (BOSS_LEVELS.includes(i) ? ' 👾' : '') + '</button>';
   }
-  html += '</div><p id="msg">Termine un niveau pour débloquer le suivant. 👹 = niveau avec boss.</p>';
-  menu.innerHTML = html;
-  menu.style.display = 'block';
+  h += '</div><p>Glisse le doigt pour bouger. Le tir est automatique.</p>';
+  menu.innerHTML = h;
+  menu.style.display = 'flex';
+}
+
+function newEnemy(ex, ey) {
+  return {
+    x: ex ?? 30 + Math.random() * (W - 60),
+    y: ey ?? -30,
+    hp: 1 + Math.floor(level / 4),
+    t: Math.random() * 6,
+    e: EMOJI[Math.floor(Math.random() * EMOJI.length)]
+  };
 }
 
 function startLevel(n) {
   level = n;
   menu.style.display = 'none';
   c.style.display = 'block';
-  px = W / 2; py = H - 60;
-  ships = []; frames = 0; over = false;
-  boss = BOSS_LEVELS.includes(n) ? { x: W / 2, dir: 1 } : null;
+  hud.style.display = 'flex';
+  player = { x: W / 2, y: H - 70 };
+  bullets = []; enemies = []; eBullets = [];
+  boss = BOSS_LEVELS.includes(n) ? { x: W / 2, y: 90, dir: 1, hp: 40 + n * 5, maxHp: 40 + n * 5 } : null;
+  score = 0; lives = 3; frames = 0; kills = 0;
+  target = 15 + n * 3;
+  over = false; running = true;
   clearInterval(timer);
   timer = setInterval(loop, 16);
 }
 
-function loop() {
-  frames++;
-  const isBoss = !!boss;
-  const total = isBoss ? 1500 : 1800;          // 25 s pour le boss, 30 s sinon
-  const speed = 3 + level * 0.5;               // plus rapide à chaque niveau
-  const rate = 0.02 + level * 0.008;           // plus de blocs à chaque niveau
-
-  x.fillStyle = '#222';
-  x.fillRect(0, 0, W, H);
-
-  if (Math.random() < rate) ships.push({ x: Math.random() * W, y: -30, s: 40 });
-
-  if (isBoss) {
-    boss.x += boss.dir * (2 + level * 0.3);
-    if (boss.x < 70 || boss.x > W - 70) boss.dir *= -1;
-    if (frames % 40 === 0) ships.push({ x: boss.x, y: 70, s: 40 });
-    x.fillStyle = '#e63946';
-    x.fillRect(boss.x - 60, 20, 120, 40);
-    x.fillStyle = '#fff';
-    x.font = 'bold 16px Arial';
-    x.textAlign = 'center';
-    x.fillText('BOSS', boss.x, 46);
+function complete() {
+  if (level === unlocked && level < LEVELS) {
+    unlocked = level + 1;
+    localStorage.setItem('dkn_unlocked', unlocked);
   }
-
-  x.fillStyle = '#e63946';
-  x.fillRect(px - 20, py - 20, 40, 40);
-
-  ships = ships.filter(s => s.y < H + 50);
-  for (const s of ships) {
-    s.y += speed;
-    x.fillStyle = '#fff';
-    x.fillRect(s.x - s.s / 2, s.y - s.s / 2, s.s, s.s);
-    if (Math.abs(s.x - px) < s.s / 2 + 20 && Math.abs(s.y - py) < s.s / 2 + 20) over = true;
-  }
-
-  const left = Math.max(0, Math.ceil(total / 60) - Math.floor(frames / 60));
-  hud.textContent = 'Niveau ' + level + (isBoss ? ' - BOSS' : '') + '  |  Temps : ' + left + ' s';
-
-  if (over) {
-    clearInterval(timer);
-    showMenu('Perdu !', 'Tu as touché un bloc au niveau ' + level + '. Réessaie !');
-    return;
-  }
-
-  if (frames >= total) {
-    clearInterval(timer);
-    if (level === unlocked && level < LEVELS) {
-      unlocked = level + 1;
-      localStorage.setItem('dkn_unlocked', unlocked);
-    }
-    if (level === LEVELS) showMenu('Bravo !', 'Tu as terminé tous les niveaux !');
-    else showMenu('Niveau ' + level + ' réussi !', 'Le niveau suivant est débloqué.');
-  }
+  if (level === LEVELS) showMenu('Bravo !', 'Tu as sauvé la galaxie ! Score : ' + score, true);
+  else showMenu('Niveau ' + level + ' réussi !', 'Score : ' + score + '. Le niveau suivant est débloqué.', true);
 }
 
-showMenu('DKN WORLD', '');
+function loop() {
+  frames++;
+  const speed = 1.2 + level * 0.15;
+  const txt = (s, px, py, size) => { x.font = size + 'px Arial'; x.fillText(s, px, py); };
+
+  // Apparition des insectes
+  if (!boss && Math.random() < 0.02 + level * 0.006) enemies.push(newEnemy());
+  if (boss && frames % 60 === 0) enemies.push(newEnemy(boss.x, boss.y + 50));
+
+  // Boss : bouge et tire
+  if (boss) {
+    boss.x += boss.dir * (1.5 + level * 0.2);
+    if (boss.x < 60 || boss.x > W - 60) boss.dir *= -1;
+    if (frames % 80 === 0) eBullets.push({ x: boss.x, y: boss.y + 40, vx: (player.x - boss.x) / 90, vy: 4 });
+  }
+
+  // Tir automatique du vaisseau
+  if (frames % 15 === 0) bullets.push({ x: player.x, y: player.y - 30 });
+
+  // Balles du joueur et collisions
+  bullets = bullets.filter(b => {
+    b.y -= 9;
+    if (boss && Math.abs(b.x - boss.x) < 60 && Math.abs(b.y - boss.y) < 30) {
+      boss.hp--; score += 5; return false;
+    }
+    for (const e of enemies) {
+      if (Math.abs(b.x - e.x) < 22 && Math.abs(b.y - e.y) < 22) {
+        e.hp--;
+        if (e.hp <= 0) { e.dead = true; kills++; score += 10; }
+        return false;
+      }
+    }
+    return b.y > -20;
+  });
+  enemies = enemies.filter(e => !e.dead);
+
+  // Insectes : descendent et touchent le joueur
+  for (const e of enemies) {
+    e.y += speed;
+    e.t += 0.05;
+    e.x += Math.sin(e.t) * 1.2;
+    if (Math.abs(e.x - player.x) < 30 && Math.abs(e.y - player.y) < 30) { hurt(); e.dead = true; }
+    if (e.y > H + 20) e.dead = true;
+  }
+  enemies = enemies.filter(e => !e.dead);
+
+  // Balles ennemies
+  eBullets = eBullets.filter(b => {
+    b.x += b.vx; b.y += b.vy;
+    if (Math.abs(b.x - player.x) < 22 && Math.abs(b.y - player.y) < 22) { hurt(); return false; }
+    return b.y < H + 20;
+  });
+
+  // Dessin
+  x.fillStyle = '#050510';
+  x.fillRect(0, 0, W, H);
+  x.textAlign = 'center';
+  x.textBaseline = 'middle';
+
+  txt('🚀', player.x, player.y, 40);
+
+  x.fillStyle = '#ffd166';
+  for (const b of bullets) x.fillRect(b.x - 2, b.y - 8, 4, 16);
+
+  for (const e of enemies) txt(e.e, e.x, e.y, 34);
+
+  if (boss) {
+    txt('👾', boss.x, boss.y, 80);
+    x.fillStyle = '#333';
+    x.fillRect(boss.x - 60, boss.y - 65, 120, 8);
+    x.fillStyle = '#e63946';
+    x.fillRect(boss.x - 60, boss.y - 65, 120 * Math.max(0, boss.hp) / boss.maxHp, 8);
+  }
+
+  x.fillStyle = '#ff4d6d';
+  for (const b of eBullets) { x.beginPath(); x.arc(b.x, b.y, 6, 0, Math.PI * 2); x.fill(); }
+
+  hud.innerHTML = '<span>Niveau ' + level + '</span><span>❤️ ' + lives + '</span><span>' +
+    (boss ? 'Boss' : 'Insectes ' + kills + '/' + target) + '</span>';
+
+  // Fin de partie ou de niveau
+  if (over) { lose(); return; }
+  if ((boss && boss.hp <= 0) || (!boss && kills >= target)) { complete(); return; }
+}
+
+function hurt() {
+  lives--;
+  if (lives <= 0) over = true;
+}
+
+function lose() {
+  showMenu('Perdu !', 'Score : ' + score + '. Réessaie !', true);
+}
+
+showMenu('DKN WORLD', 'Défends la Terre contre les insectes !', true);
 </script>
 </body>
 </html>
